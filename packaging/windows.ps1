@@ -97,7 +97,8 @@ try {
     }
 
     $wixDir = Join-Path $workDir.FullName 'wix'
-    Expand-Archive -LiteralPath $wixArchive -DestinationPath $wixDir
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($wixArchive, $wixDir)
     $env:Path = "$wixDir;$originalPath"
     & $jpackage --type exe --name AndroidKit --app-version $Version --app-image $appImage `
         --icon $appIcon `
