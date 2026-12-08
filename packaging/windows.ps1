@@ -32,6 +32,14 @@ $memoryOptions = @(
 $memoryJavaOptions = @()
 foreach ($option in $memoryOptions) { $memoryJavaOptions += @('--java-options', $option) }
 
+# Get-FileHash can be missing when the module path is altered in CI; use .NET directly.
+function Get-Sha256([string]$Path) {
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try { return ([System.BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '') } finally { $sha.Dispose() }
+    } finally { $stream.Dispose() }
+}
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $appIcon = Join-Path $PSScriptRoot 'androidkit.ico'
 $buildDir = Join-Path $projectRoot 'build'
@@ -79,10 +87,10 @@ try {
     $wixArchive = Join-Path $buildDir 'wix314-binaries.zip'
     $wixHash = '6AC824E1642D6F7277D0ED7EA09411A508F6116BA6FAE0AA5F2C7DAA2FF43D31'
     if (!(Test-Path -LiteralPath $wixArchive -PathType Leaf) -or
-        (Get-FileHash -LiteralPath $wixArchive -Algorithm SHA256).Hash -ne $wixHash) {
+        (Get-Sha256 $wixArchive) -ne $wixHash) {
         $download = Join-Path $workDir.FullName 'wix314-binaries.zip'
         Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' -OutFile $download
-        if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $wixHash) {
+        if ((Get-Sha256 $download) -ne $wixHash) {
             throw 'WiX archive SHA-256 mismatch.'
         }
         Move-Item -LiteralPath $download -Destination $wixArchive -Force
