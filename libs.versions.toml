@@ -1,0 +1,25 @@
+[versions]
+logback = "1.6.2"
+androidx-lifecycle = "2.11.0"
+kotlinx-coroutines = "1.11.0"
+zxing = "3.5.3"
+jmdns = "3.5.9"
+apk-parser = "2.6.10"
+gson = "2.11.0"
+sqlite-jdbc = "3.50.3.0"
+jna = "5.17.0"
+fluentui-icons = "1.0.1"
+
+[libraries]
+logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+androidx-lifecycle-viewmodel-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "androidx-lifecycle" }
+androidx-lifecycle-runtime-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
+kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+jmdns = { module = "org.jmdns:jmdns", version.ref = "jmdns" }
+apk-parser = { module = "net.dongliu:apk-parser", version.ref = "apk-parser" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
+sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
+jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
+fluentui-system-icons = { module = "io.github.niyajali:fluentui-system-icons", version.ref = "fluentui-icons" }
