@@ -38,16 +38,23 @@ jobs:
           }
           .\build-local.bat
 
-      - name: Upload Windows packages
-        uses: actions/upload-artifact@v6
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v7
         with:
-          name: AndroidKit-windows
-          path: build/distributions/windows/
+          path: build/distributions/windows/AndroidKit-*-windows-setup.exe
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload Windows portable zip
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/distributions/windows/AndroidKit-*-windows-portable.zip
+          archive: false
           if-no-files-found: error
 
       - name: Upload test reports
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: test-reports-windows
           path: build/reports/
@@ -61,10 +68,11 @@ jobs:
 
     steps:
       - name: Download Windows packages
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
-          name: AndroidKit-windows
+          pattern: AndroidKit-*
           path: packages
+          merge-multiple: true
 
       - name: Publish GitHub Release
         env:
@@ -73,6 +81,10 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           version=${RELEASE_TAG#v}
-          gh release create "$RELEASE_TAG" --verify-tag --generate-notes \
-            "packages/AndroidKit-$version-windows-setup.exe" \
-            "packages/AndroidKit-$version-windows-portable.zip"
+          files=("packages/AndroidKit-$version-windows-setup.exe" "packages/AndroidKit-$version-windows-portable.zip")
+          ls -l packages
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --generate-notes "${files[@]}"
+          fi
