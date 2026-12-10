@@ -20,6 +20,8 @@ import com.yszln.android.androidkit.core.model.DeviceToolWindowTitleFormatter
 import com.yszln.android.androidkit.core.service.AdbWindowSession
 import com.yszln.android.androidkit.core.service.AppDebugWindowSession
 import com.yszln.android.androidkit.core.service.FileExplorerWindowSession
+import com.yszln.android.androidkit.core.service.IosFilesWindowSession
+import com.yszln.android.androidkit.core.service.IosLogWindowSession
 import com.yszln.android.androidkit.core.service.LogcatWindowSession
 import com.yszln.android.androidkit.core.service.MirrorWindowSession
 import com.yszln.android.androidkit.core.ui.FileExplorerToolWindowContent
@@ -27,6 +29,8 @@ import com.yszln.android.androidkit.core.ui.AdbToolWindowContent
 import com.yszln.android.androidkit.core.ui.AppDebugToolWindowContent
 import com.yszln.android.androidkit.core.ui.LogcatToolWindowContent
 import com.yszln.android.androidkit.core.ui.MirrorToolWindowContent
+import com.yszln.android.androidkit.ios.ui.IosFilesToolWindowContent
+import com.yszln.android.androidkit.ios.ui.IosLogToolWindowContent
 import java.awt.Dimension
 import java.awt.Frame
 import javax.imageio.ImageIO
@@ -46,6 +50,7 @@ fun main() = application {
     val openSessions by coordinator.toolWindows.sessions.collectAsState()
     val installerFocus by coordinator.installerWindowFocus.collectAsState()
     val deviceState by coordinator.devices.state.collectAsState()
+    val iosState by coordinator.ios.state.collectAsState()
     val darkTheme by coordinator.darkTheme.collectAsState()
     val installerState by coordinator.installer.state.collectAsState()
     val toolboxState by coordinator.toolbox.state.collectAsState()
@@ -96,11 +101,44 @@ fun main() = application {
     openSessions.forEach { session ->
         key(session.key) {
             val liveDevice = deviceState.devices.firstOrNull { it.serial == session.deviceSerial }
-            val windowTitle = DeviceToolWindowTitleFormatter.formatWindowTitle(
-                device = liveDevice,
-                fallbackDevice = session.initialDevice,
-                toolType = session.toolType
-            )
+            val liveIosDevice = iosState.devices.firstOrNull { it.udid == session.deviceSerial }
+            val windowTitle = when (session) {
+                is IosLogWindowSession -> DeviceToolWindowTitleFormatter.formatIosWindowTitle(
+                    device = liveIosDevice,
+                    fallbackDevice = session.initialDevice,
+                    toolType = session.toolType
+                )
+                is IosFilesWindowSession -> DeviceToolWindowTitleFormatter.formatIosWindowTitle(
+                    device = liveIosDevice,
+                    fallbackDevice = session.initialDevice,
+                    toolType = session.toolType
+                )
+                is MirrorWindowSession -> DeviceToolWindowTitleFormatter.formatWindowTitle(
+                    device = liveDevice,
+                    fallbackDevice = session.initialDevice,
+                    toolType = session.toolType
+                )
+                is LogcatWindowSession -> DeviceToolWindowTitleFormatter.formatWindowTitle(
+                    device = liveDevice,
+                    fallbackDevice = session.initialDevice,
+                    toolType = session.toolType
+                )
+                is FileExplorerWindowSession -> DeviceToolWindowTitleFormatter.formatWindowTitle(
+                    device = liveDevice,
+                    fallbackDevice = session.initialDevice,
+                    toolType = session.toolType
+                )
+                is AdbWindowSession -> DeviceToolWindowTitleFormatter.formatWindowTitle(
+                    device = liveDevice,
+                    fallbackDevice = session.initialDevice,
+                    toolType = session.toolType
+                )
+                is AppDebugWindowSession -> DeviceToolWindowTitleFormatter.formatWindowTitle(
+                    device = liveDevice,
+                    fallbackDevice = session.initialDevice,
+                    toolType = session.toolType
+                )
+            }
             val defaultSize = when (session.toolType) {
                 DeviceToolType.MIRROR -> DpSize(470.dp, 860.dp)
                 DeviceToolType.LOGCAT -> DpSize(1120.dp, 740.dp)
@@ -134,6 +172,18 @@ fun main() = application {
                 }
 
                 when (session) {
+                    is IosLogWindowSession -> IosLogToolWindowContent(
+                        session = session,
+                        liveDevice = liveIosDevice,
+                        darkTheme = darkTheme
+                    )
+
+                    is IosFilesWindowSession -> IosFilesToolWindowContent(
+                        session = session,
+                        liveDevice = liveIosDevice,
+                        darkTheme = darkTheme
+                    )
+
                     is MirrorWindowSession -> MirrorToolWindowContent(
                         session = session,
                         liveDevice = liveDevice,

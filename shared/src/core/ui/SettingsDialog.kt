@@ -126,7 +126,7 @@ fun SettingsDialog(
                     tint = MaterialTheme.colorScheme.error,
                     title = "删除 Android SDK",
                     desc = if (sdkDir != null) "清空本应用设置的 SDK 目录（platform-tools、模拟器、系统镜像等）。仅作用于该目录，不影响环境变量里的其它 SDK。"
-                    else "尚未在本应用中设置 SDK 目录。请先在「环境SDK」中选择目录。",
+                    else "尚未在本应用中设置 SDK 目录。请先在「安卓环境」中选择目录。",
                     sizeText = if (sdkDir != null) "共 ${formatBytes(sdkSize)}" else "未设置",
                     actionLabel = "删除 SDK",
                     enabled = sdkDir != null && sdkDir.isDirectory,

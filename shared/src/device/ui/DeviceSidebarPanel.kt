@@ -37,6 +37,9 @@ import com.yszln.android.androidkit.device.model.ConnectionType
 import com.yszln.android.androidkit.emulator.model.AvdItem
 import com.yszln.android.androidkit.emulator.model.EmulatorLaunchMode
 import com.yszln.android.androidkit.emulator.ui.AvdItemCard
+import com.yszln.android.androidkit.ios.model.IosDevice
+import com.yszln.android.androidkit.ios.model.IosDeviceAction
+import com.yszln.android.androidkit.ios.ui.IosDeviceCard
 
 private enum class SidebarMode { CONNECTED_DEVICES, EMULATORS }
 
@@ -74,12 +77,18 @@ fun DeviceSidebarPanel(
     onOpenAvdFolder: (AvdItem) -> Unit,
     onOpenAvdInstaller: (AvdItem) -> Unit,
     onOpenAvdToolWindow: (AvdItem, DeviceToolType) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    iosDevices: List<IosDevice> = emptyList(),
+    activeIosUdid: String? = null,
+    onFocusIosDevice: (String) -> Unit = {},
+    onIosOpenTool: (IosDevice, DeviceToolType) -> Unit = { _, _ -> },
+    onIosAction: (IosDevice, IosDeviceAction) -> Unit = { _, _ -> }
 ) {
     var sidebarMode by remember { mutableStateOf(SidebarMode.CONNECTED_DEVICES) }
     var pendingDeleteAvd by remember { mutableStateOf<AvdItem?>(null) }
 
-    val onlineCount = devices.count { it.isOnline }
+    val onlineCount = devices.count { it.isOnline } + iosDevices.count { it.isOnline }
+    val totalCount = devices.size + iosDevices.size
     val runningAvdCount = avdList.count { it.isRunning }
     val hasWireless = devices.any { it.connectionType == ConnectionType.WIRELESS }
 
@@ -94,13 +103,15 @@ fun DeviceSidebarPanel(
                     Icon(FluentIcons.Regular.PhoneLaptop, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     Text("设备管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
-                if (sidebarMode == SidebarMode.CONNECTED_DEVICES && onlineCount > 1) {
-                    FluentTextButton(
-                        onClick = onSelectAll,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.height(28.dp)
-                    ) {
-                        Text("全选批量", fontSize = 11.5.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (sidebarMode == SidebarMode.CONNECTED_DEVICES && devices.count { it.isOnline } > 1) {
+                        FluentTextButton(
+                            onClick = onSelectAll,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Text("全选批量", fontSize = 11.5.sp)
+                        }
                     }
                 }
             }
@@ -113,7 +124,7 @@ fun DeviceSidebarPanel(
                 Row(modifier = Modifier.fillMaxWidth().padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     SidebarSegment(
                         selected = sidebarMode == SidebarMode.CONNECTED_DEVICES,
-                        label = "已连设备 ($onlineCount/${devices.size})",
+                        label = "已连设备 ($onlineCount/$totalCount)",
                         icon = FluentIcons.Regular.Phone,
                         onClick = { sidebarMode = SidebarMode.CONNECTED_DEVICES },
                         modifier = Modifier.weight(1f)
@@ -161,11 +172,11 @@ fun DeviceSidebarPanel(
             }
 
             if (sidebarMode == SidebarMode.CONNECTED_DEVICES) {
-                if (devices.isEmpty()) {
+                if (devices.isEmpty() && iosDevices.isEmpty()) {
                     SidebarEmptyHint(
                         icon = FluentIcons.Regular.PhoneLinkSetup,
                         title = "当前暂无已连接设备",
-                        body = "• 有线连接：插上数据线并开启「USB 调试」\n• 无线连接：点击上方「连接设备」\n• 虚拟设备：切至上方「模拟器」启动或新建",
+                        body = "• 有线连接：插上数据线并开启「USB 调试」\n• 无线连接：点击上方「连接设备」\n• 虚拟设备：切至上方「模拟器」启动或新建\n• iOS 设备：点击左侧导航栏「iOS环境」完成驱动与组件准备",
                         modifier = Modifier.weight(1f)
                     )
                 } else {
@@ -195,6 +206,26 @@ fun DeviceSidebarPanel(
                                 onEnableAdbRoot = { onEnableAdbRootDevice(dev) },
                                 onReboot = { mode -> onRebootDevice(dev, mode) }
                             )
+                        }
+                        if (iosDevices.isNotEmpty()) {
+                            item(key = "ios-header") {
+                                Text("iOS 设备", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            items(iosDevices, key = { "ios-" + it.udid }) { dev ->
+                                val openTools = remember(openWindowKeys, dev.udid) {
+                                    DeviceToolType.entries.filterTo(mutableSetOf()) {
+                                        DeviceToolWindowKey(dev.udid, it) in openWindowKeys
+                                    }
+                                }
+                                IosDeviceCard(
+                                    device = dev,
+                                    isActiveFocused = dev.udid == activeIosUdid,
+                                    openToolTypes = openTools,
+                                    onFocus = { onFocusIosDevice(dev.udid) },
+                                    onOpenTool = { tool -> onIosOpenTool(dev, tool) },
+                                    onAction = { action -> onIosAction(dev, action) }
+                                )
+                            }
                         }
                     }
                 }

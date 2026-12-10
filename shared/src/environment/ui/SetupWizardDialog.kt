@@ -100,7 +100,7 @@ fun SetupWizardDialog(
                     Icon(FluentIcons.Regular.Wrench, null, Modifier.size(IconSize.Large), tint = MaterialTheme.colorScheme.primary)
                     Column(Modifier.weight(1f)) {
                         Text("欢迎使用安卓工具箱", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text("先配置 Android SDK 环境，也可以跳过稍后在「环境SDK」中设置", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("先配置 Android SDK 环境，也可以跳过稍后在「安卓环境」中设置", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
@@ -178,7 +178,7 @@ fun SetupWizardDialog(
                 }
                 if (step == 1) {
                     Text(
-                        "更多镜像、Bundletool 等可在「环境SDK」中继续管理",
+                        "更多镜像、Bundletool 等可在「安卓环境」中继续管理",
                         fontSize = 10.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

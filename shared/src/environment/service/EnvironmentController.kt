@@ -175,7 +175,7 @@ class EnvironmentController(
         }
     }
 
-    /** 完成或跳过引导：不再自动弹出，之后可在「环境SDK」中随时配置。 */
+    /** 完成或跳过引导：不再自动弹出，之后可在「安卓环境」中随时配置。 */
     fun finishSetupWizard() {
         if (_state.value.isWorking) return
         configRepository.update { it.copy(onboardingCompleted = true) }

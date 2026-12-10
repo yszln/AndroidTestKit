@@ -1,6 +1,7 @@
 package com.yszln.android.androidkit.core.ui
 
 import fluent.ui.system.icons.FluentIcons
+import fluent.ui.system.icons.regular.Phone
 import fluent.ui.system.icons.regular.PhoneLaptop
 import fluent.ui.system.icons.regular.PhoneUpdate
 import fluent.ui.system.icons.regular.Settings
@@ -22,6 +23,7 @@ fun WorkspaceNavRail(
     onToggleTheme: () -> Unit,
     onOpenEnvironment: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenIosEnvironment: (() -> Unit)? = null,
     onOpenUpdates: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null
 ) {
@@ -80,13 +82,22 @@ fun WorkspaceNavRail(
                 icon = {
                     Icon(
                         FluentIcons.Regular.Wrench,
-                        contentDescription = "环境与 SDK",
+                        contentDescription = "安卓环境",
                         modifier = Modifier.size(20.dp)
                     )
                 },
-                label = { Text("环境SDK", fontSize = 11.sp, maxLines = 1) },
+                label = { Text("安卓环境", fontSize = 11.sp, maxLines = 1) },
                 alwaysShowLabel = true
             )
+            if (onOpenIosEnvironment != null) {
+                NavigationRailItem(
+                    selected = false,
+                    onClick = onOpenIosEnvironment,
+                    icon = { Icon(FluentIcons.Regular.Phone, contentDescription = "iOS环境", modifier = Modifier.size(20.dp)) },
+                    label = { Text("iOS环境", fontSize = 11.sp, maxLines = 1) },
+                    alwaysShowLabel = true
+                )
+            }
             if (onOpenSettings != null) {
                 NavigationRailItem(
                     selected = false,

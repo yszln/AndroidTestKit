@@ -1,6 +1,7 @@
 package com.yszln.android.androidkit.device.ui
 
 import com.yszln.android.androidkit.core.ui.FluentOutlinedButton
+import com.yszln.android.androidkit.core.ui.FluentTextButton
 import com.yszln.android.androidkit.core.ui.AndroidRobotIcon
 import com.yszln.android.androidkit.core.ui.InfoColors
 import androidx.compose.foundation.BorderStroke
@@ -11,9 +12,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import fluent.ui.system.icons.regular.Add
 import fluent.ui.system.icons.regular.Battery5
 import fluent.ui.system.icons.regular.Desktop
 import fluent.ui.system.icons.regular.DeveloperBoard
+import fluent.ui.system.icons.regular.LinkAdd
 import fluent.ui.system.icons.regular.NumberSymbol
 import fluent.ui.system.icons.regular.Phone
 import fluent.ui.system.icons.regular.WiFi1
@@ -56,7 +59,9 @@ internal fun DeviceManagementOverview(
     onOpenInstaller: () -> Unit,
     onOpenTool: (DeviceToolType) -> Unit,
     onScreenshot: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onOpenConnectDialog: () -> Unit = {},
+    onOpenCreateAvdDialog: () -> Unit = {}
 ) {
     val online = device?.isOnline == true
     // 控制默认开启；切换设备后重置为开启。
@@ -91,7 +96,7 @@ internal fun DeviceManagementOverview(
                     ) {
                         // 名称优先占用剩余宽度，最多两行，避免被徽章挤成省略号
                         Text(
-                            device?.displayName ?: "未连接设备",
+                            device?.displayName ?: "设备工作台",
                             fontSize = 20.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
@@ -108,21 +113,25 @@ internal fun DeviceManagementOverview(
                     }
                 }
                 if (device == null) {
-                    Text("请连接设备", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    GenericWorkbenchInfo(
+                        onOpenConnectDialog = onOpenConnectDialog,
+                        onOpenCreateAvdDialog = onOpenCreateAvdDialog,
+                        onOpenInstaller = onOpenInstaller
+                    )
                 } else {
                     SectionTitle("设备信息")
                     DeviceInfoSummary(device, Modifier.fillMaxWidth())
-                }
-                SectionTitle("快捷功能")
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    DeviceAction(FluentIcons.Regular.PhoneUpdate, "应用安装", InfoColors.Package, true, onOpenInstaller)
-                    DeviceAction(FluentIcons.Regular.WindowConsole, "ADB 调试", InfoColors.Serial, online) { onOpenTool(DeviceToolType.ADB) }
-                    DeviceAction(FluentIcons.Regular.Bug, "应用调试", InfoColors.Abi, online) { onOpenTool(DeviceToolType.APP_DEBUG) }
-                    DeviceAction(FluentIcons.Regular.TextBulletListSquare, "Logcat", InfoColors.Resolution, online) { onOpenTool(DeviceToolType.LOGCAT) }
-                    DeviceAction(FluentIcons.Regular.FolderOpen, "文件管理", InfoColors.Size, online) { onOpenTool(DeviceToolType.FILES) }
+                    SectionTitle("快捷功能")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DeviceAction(FluentIcons.Regular.PhoneUpdate, "应用安装", InfoColors.Package, true, onOpenInstaller)
+                        DeviceAction(FluentIcons.Regular.WindowConsole, "ADB 调试", InfoColors.Serial, online) { onOpenTool(DeviceToolType.ADB) }
+                        DeviceAction(FluentIcons.Regular.Bug, "应用调试", InfoColors.Abi, online) { onOpenTool(DeviceToolType.APP_DEBUG) }
+                        DeviceAction(FluentIcons.Regular.TextBulletListSquare, "Logcat", InfoColors.Resolution, online) { onOpenTool(DeviceToolType.LOGCAT) }
+                        DeviceAction(FluentIcons.Regular.FolderOpen, "文件管理", InfoColors.Size, online) { onOpenTool(DeviceToolType.FILES) }
+                    }
                 }
             }
         }
@@ -212,5 +221,32 @@ private fun DeviceInfoSummary(device: AdbDevice, modifier: Modifier = Modifier) 
                 }
             }
         }
+    }
+}
+
+/** 未选中设备时的通用工作台信息：连接方式与快捷入口。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GenericWorkbenchInfo(
+    onOpenConnectDialog: () -> Unit,
+    onOpenCreateAvdDialog: () -> Unit,
+    onOpenInstaller: () -> Unit
+) {
+    SectionTitle("连接方式")
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("• Android 有线：数据线连接并开启「USB 调试」", fontSize = 12.sp)
+        Text("• Android 无线：点击「连接设备」，扫码或输入配对码", fontSize = 12.sp)
+        Text("• Android 模拟器：点击「新建模拟器」创建并启动", fontSize = 12.sp)
+        Text("• iOS：先完成「iOS 环境」，用数据线连接后在设备上点击「信任」", fontSize = 12.sp)
+    }
+
+    SectionTitle("快捷入口")
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        DeviceAction(FluentIcons.Regular.LinkAdd, "连接设备", InfoColors.Network, true, onOpenConnectDialog)
+        DeviceAction(FluentIcons.Regular.Add, "新建模拟器", InfoColors.Sdk, true, onOpenCreateAvdDialog)
+        DeviceAction(FluentIcons.Regular.PhoneUpdate, "应用安装", InfoColors.Package, true, onOpenInstaller)
     }
 }

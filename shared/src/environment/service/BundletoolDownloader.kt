@@ -43,7 +43,7 @@ class BundletoolDownloader(
             tempFile.delete()
             logBus.warn("Bundletool", "${mirror.label}下载失败: ${lastError?.message}")
         }
-        val message = "下载 bundletool 失败: ${lastError?.message}。可手动下载后在「环境SDK」中指定 bundletool.jar"
+        val message = "下载 bundletool 失败: ${lastError?.message}。可手动下载后在「安卓环境」中指定 bundletool.jar"
         logBus.error("Bundletool", message)
         Result.failure(IllegalStateException(message, lastError))
     }

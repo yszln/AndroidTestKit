@@ -83,6 +83,17 @@ AndroidKit（「安卓工具箱」）是基于 **Kotlin Multiplatform + Compose 
 - `logcat/`：`LogcatService.kt`（独立 `adb logcat -v threadtime` 流与包名 PID 轮询）、`LogcatLineParser.kt`、`LogcatController.kt`、`LogcatWorkspace.kt`、`LogcatFilterHeader.kt`、`LogcatEntryRow.kt`。
 - `filemanager/`：`AdbSyncProtocol.kt`、`AdbSyncClient.kt`（原生 TCP `127.0.0.1:5037` ADB Sync 二进制协议直连）、`RemotePathParser.kt`、`DeviceFileService.kt`（含 Debug 应用 `/data/data/<pkg>` 免 Root `run-as` 读写）、`FileExplorerController.kt`、`FileExplorerWorkspace.kt`、`FileExplorerToolbar.kt`。
 
+### iOS 设备 (``shared/src/ios/`` + ``shared/resources/ios/``)
+- 与 Android 并行的一套能力（不进入 ``DeviceController`` / ``AdbDevice``），右侧工作台 ``IosWorkspace`` 分「概览 / 屏幕 / 应用 / 文件 / 系统日志 / 工具」六页：
+  - 概览：设备信息、安装 IPA、截图、重启/关机；应用：列表、启动、强停、卸载；系统日志：``syslog live``。
+  - 屏幕：截图流（DVT 截图，或 WDA 截图兜底，约 4~8 帧/秒）+ 录屏（合成 MP4）+ 截图保存；点按/滑动/滚轮/硬件键/输入文字依赖设备上运行的 WebDriverAgent（iOS 无官方触控注入通道），可在界面安装 WDA IPA 并启动。
+  - 文件：相册与媒体（AFC）、崩溃日志、应用沙盒 / Documents（house_arrest）；上传、下载、新建、重命名、删除、文本预览。
+  - 工具：进程列表与结束、电池、重命名、休眠、允许无线连接（Wi-Fi 同步）、开发者模式/开发者镜像、定位模拟、pcap 抓包。
+- 底层通过嵌入式 Python + ``pymobiledevice3``（一键安装到 ``~/.androidkit/tools/ios``，不依赖本机 Python），支持 iOS 17+；Windows 驱动（usbmuxd，端口 27015）由 iTunes 或「Apple 设备」应用提供，仅检测与引导。**get-pip 必须用 bootstrap.pypa.io（阿里云镜像的 get-pip.py 是 pip 20.3 旧版，Python 3.12 下失败）。**
+- 内置 Python 脚本（``shared/resources/ios/``，运行时释放到 ``tools/ios/scripts``，内容变化自动覆盖）：``ios_bridge.py`` 常驻屏幕桥（stdout 二进制协议 ``[类型][长度][负载]``，``F``=JPEG 帧、``E``=JSON 事件；stdin 为 JSON 行指令；支持 ``--fake`` 合成画面便于测试）；``ios_tools.py`` 一次性工具（``devices`` / ``fs`` / 常驻的 ``location``、``pcap``，stdin 收到 ``quit`` 即结束）。
+- ``service/``：``IosToolLocator``、``IosDriverChecker``、``IosEnvironmentService``、``IosOutputParser``、``IosDeviceService``、``IosController``（设备轮询、缓存、焦点）、``IosSyslogController``、``IosMirrorController`` + ``IosBridgeProtocol``、``IosFileController``、``IosToolsController``、``IosProcessLauncher``（可注入的常驻进程抽象）。
+- ``ui/``：``IosDeviceCard``、``IosWorkspace``、``IosScreenTab``、``IosFilesTab``、``IosToolsTab``、``IosSetupDialog``（导航栏「iOS环境」入口，位于「安卓环境」下方）。
+- 工作台切换：``AppCoordinator.focusAndroidDevice`` / ``focusIosDevice``；iOS 工作台展示时 Android 镜像流自动暂停；切换 iOS 设备时统一停止镜像/日志并重置文件与工具状态。
 ### 应用安装、签名、快捷管控与环境 (`installer/`, `keystore/`, `toolbox/`, `environment/`, `console/`)
 - `installer/`：`PackageParserService.kt`、`ApkBatchInstaller.kt`、`AabBatchInstaller.kt`、`InstallErrorDiagnoser.kt`、`InstallerController.kt`、`InstallerWorkspace.kt`。
 - `keystore/`：`KeystoreService.kt`、`KeystoreController.kt`、`KeystoreProfileDialog.kt`。
@@ -97,6 +108,7 @@ AndroidKit（「安卓工具箱」）是基于 **Kotlin Multiplatform + Compose 
 - `LogcatAndFileServiceTest.kt` — Logcat 解析过滤、`ls -la` 解析、ADB Sync Socket 上传下载及多窗口状态测试。
 - `ScreenRecordTest.kt` — 录屏启动、停止信号、拉取与清理流程测试。
 - `SdkPackageListParserTest.kt` — SDK 环境定位与 `sdkmanager` 包列表解析测试。
+- `IosSupportTest.kt` — iOS 输出解析、环境脚本补丁、设备服务命令、控制器缓存与日志批处理测试（无需真机）。
 
 ---
 

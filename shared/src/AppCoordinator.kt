@@ -10,6 +10,7 @@ import com.yszln.android.androidkit.core.service.JvmProcessExecutor
 import com.yszln.android.androidkit.core.service.NotificationCenter
 import com.yszln.android.androidkit.core.service.PackageIndexService
 import com.yszln.android.androidkit.core.service.ToolWindowController
+import com.yszln.android.androidkit.core.ui.DesktopDialogs
 import com.yszln.android.androidkit.device.model.AdbDevice
 import com.yszln.android.androidkit.device.service.AdbDeviceService
 import com.yszln.android.androidkit.device.service.DeviceController
@@ -31,6 +32,19 @@ import com.yszln.android.androidkit.installer.service.AabBatchInstaller
 import com.yszln.android.androidkit.installer.service.ApkBatchInstaller
 import com.yszln.android.androidkit.installer.service.InstallerController
 import com.yszln.android.androidkit.installer.service.PackageParserService
+import com.yszln.android.androidkit.ios.model.IosDevice
+import com.yszln.android.androidkit.ios.model.IosDeviceAction
+import com.yszln.android.androidkit.ios.service.IosController
+import com.yszln.android.androidkit.ios.service.IosDeviceService
+import com.yszln.android.androidkit.ios.service.IosDriverChecker
+import com.yszln.android.androidkit.ios.service.IosEnvironmentService
+import com.yszln.android.androidkit.ios.service.IosFileController
+import com.yszln.android.androidkit.ios.service.IosMirrorController
+import com.yszln.android.androidkit.ios.service.IosToolsController
+import com.yszln.android.androidkit.ios.service.IosUiState
+import com.yszln.android.androidkit.ios.service.JvmIosProcessLauncher
+import com.yszln.android.androidkit.ios.service.IosSyslogController
+import com.yszln.android.androidkit.ios.service.IosToolLocator
 import com.yszln.android.androidkit.keystore.service.KeystoreController
 import com.yszln.android.androidkit.keystore.service.KeystoreDropHelper
 import com.yszln.android.androidkit.keystore.service.KeystoreService
@@ -49,9 +63,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.awt.Desktop
 import java.io.File
 
 class AppCoordinator : ViewModel() {
@@ -123,6 +139,28 @@ class AppCoordinator : ViewModel() {
     )
     val environment: EnvironmentController
 
+    private val iosLocator = IosToolLocator(File(configRepository.toolsDir, "ios"))
+    private val iosDeviceService = IosDeviceService(iosLocator, processExecutor, logBus)
+
+    /** iOS 设备：与 Android 设备并行的一套简化能力（信息、IPA 安装、应用管理、系统日志、截图、重启/关机）。 */
+    val ios: IosController
+    val iosSyslog = IosSyslogController(viewModelScope, iosDeviceService, notifications)
+    private val iosLauncher = JvmIosProcessLauncher()
+    private val iosOpenFolder: (File) -> Unit = { dir -> runCatching { if (Desktop.isDesktopSupported()) Desktop.getDesktop().open(dir) } }
+
+    /** iOS 屏幕镜像（截图流 + WebDriverAgent 控制）与录屏，仅在「屏幕」页期间运行。 */
+    val iosMirror = IosMirrorController(viewModelScope, iosLauncher, iosLocator, iosDeviceService, notifications, logBus, openFolder = iosOpenFolder)
+    val iosFiles = IosFileController(viewModelScope, iosDeviceService, notifications) { ios.state.value.activeDevice?.takeIf { it.isOnline }?.udid }
+    val iosTools = IosToolsController(
+        scope = viewModelScope,
+        service = iosDeviceService,
+        launcher = iosLauncher,
+        locator = iosLocator,
+        notifications = notifications,
+        deviceProvider = { ios.state.value.activeDevice },
+        onDeviceRenamed = { ios.refreshDevices(manual = true) },
+        openFolder = iosOpenFolder
+    )
     init {
         devices = DeviceController(
             scope = viewModelScope,
@@ -249,6 +287,8 @@ class AppCoordinator : ViewModel() {
             },
             onAfterPackageMutation = { installer.refreshInstalledVersions(devices.state.value.devices) },
             onRequestDeviceRefresh = { devices.refreshDevices(manual = false) },
+            iosService = iosDeviceService,
+            liveIosDeviceProvider = { udid -> ios.state.value.devices.firstOrNull { it.udid == udid } },
             suggestedPackageProvider = {
                 installer.state.value.currentPackage?.packageName?.takeIf { it.isNotBlank() }
                     ?: toolbox.state.value.targetPackageInput
@@ -269,9 +309,28 @@ class AppCoordinator : ViewModel() {
             }
         )
         screenMirror.setQualityPreset(MirrorQualityPreset.HD_1080P)
+        ios = IosController(
+            scope = viewModelScope,
+            locator = iosLocator,
+            deviceService = iosDeviceService,
+            envService = IosEnvironmentService(iosLocator, IosDriverChecker(processExecutor), processExecutor, logBus),
+            configRepository = configRepository,
+            notifications = notifications,
+            androidHasOnlineDevice = { devices.state.value.devices.any { it.isOnline } },
+            openFolder = iosOpenFolder,
+            onActiveDeviceChanged = {
+                iosSyslog.stop()
+                iosMirror.stop()
+                iosFiles.reset()
+                iosTools.reset()
+            }
+        )
         viewModelScope.launch {
-            devices.state
-                .map { st -> st.devices.firstOrNull { it.serial == st.activeSingleSerial }?.takeIf { it.isOnline }?.serial }
+            // iOS 工作台展示时，Android 镜像流没有可见画面，暂停以节省资源
+            combine(
+                devices.state.map { st -> st.devices.firstOrNull { it.serial == st.activeSingleSerial }?.takeIf { it.isOnline }?.serial },
+                ios.state.map { it.showWorkspace }
+            ) { serial, iosShown -> serial.takeIf { !iosShown } }
                 .distinctUntilChanged()
                 .collect { serial -> if (serial == null) screenMirror.stop() else screenMirror.start() }
         }
@@ -315,7 +374,52 @@ class AppCoordinator : ViewModel() {
             environment.maybeStartSetupWizard()
             devices.refreshDevices(manual = true)
             devices.startAutoRefreshLoop { installer.state.value.isInstalling }
+            ios.checkEnvironment()
+            ios.startAutoRefreshLoop { installer.state.value.isInstalling }
         }
+    }
+
+    /** 点击 Android 设备时调用：工作台切回 Android，同时释放 iOS 日志流。 */
+    fun focusAndroidDevice(serial: String) {
+        ios.blur()
+        iosSyslog.stop()
+        devices.focusDevice(serial)
+    }
+
+    fun focusIosDevice(udid: String) {
+        ios.focusDevice(udid)
+    }
+
+    fun refreshAllDevices(manual: Boolean = true) {
+        devices.refreshDevices(manual)
+        ios.refreshDevices(manual)
+    }
+
+    fun pickAndInstallIpa() {
+        pickIpaAndInstall(null)
+    }
+
+    /** 选择 .ipa 并安装到指定设备；[udid] 为空时安装到当前选中的 iOS 设备。 */
+    private fun pickIpaAndInstall(udid: String?) {
+        DesktopDialogs.pickFile("选择 iOS 安装包", listOf("ipa"), "iOS 安装包 (*.ipa)")?.let { ios.installIpaTo(udid, File(it)) }
+    }
+
+    /** iOS 设备右键菜单的动作入口。 */
+    fun runIosDeviceAction(device: IosDevice, action: IosDeviceAction) {
+        when (action) {
+            IosDeviceAction.INSTALL_IPA -> pickIpaAndInstall(device.udid)
+            IosDeviceAction.SCREENSHOT -> ios.screenshotOf(device.udid)
+            IosDeviceAction.RESTART -> ios.restartOf(device.udid)
+            IosDeviceAction.SHUTDOWN -> ios.shutdownOf(device.udid)
+        }
+    }
+
+    fun openIosToolWindow(device: IosDevice, toolType: DeviceToolType) {
+        toolWindows.openOrFocusIos(device, toolType)
+    }
+
+    fun startIosLog() {
+        ios.state.value.activeDevice?.takeIf { it.isOnline }?.let { iosSyslog.start(it.udid) }
     }
 
     fun clearCache() {
@@ -374,6 +478,7 @@ class AppCoordinator : ViewModel() {
             notifications.show("设备 ${device.displayName} 当前未就绪 (${device.state.label})", isError = true)
             return
         }
+        ios.blur()
         devices.focusDevice(device.serial, selectExclusively = true)
         openInstallerWindow()
     }
@@ -398,6 +503,12 @@ class AppCoordinator : ViewModel() {
     fun handleWindowDroppedFiles(dropped: List<File>) {
         if (dropped.isEmpty()) return
         val pkg = dropped.firstOrNull { KeystoreDropHelper.isApkOrAabFile(it) }
+        val ipa = dropped.firstOrNull { it.isFile && it.extension.equals("ipa", ignoreCase = true) }
+        if (pkg == null && ipa != null) {
+            if (resolveIosWorkspace(ios.state.value, activeAndroidDevice()) != null) ios.installIpa(ipa)
+            else notifications.show("请先在左侧选中一台 iOS 设备，再拖入 .ipa 文件安装", isError = true)
+            return
+        }
         val ks = dropped.firstOrNull { KeystoreDropHelper.isKeystoreFile(it) }
         val pwdFile = dropped.firstOrNull { it != pkg && it != ks && KeystoreDropHelper.isLikelyPasswordTextFile(it) }
 
@@ -435,10 +546,17 @@ class AppCoordinator : ViewModel() {
 
     fun toggleDarkTheme() { _darkTheme.value = !_darkTheme.value }
 
+    private fun activeAndroidDevice(): AdbDevice? =
+        devices.state.value.let { st -> st.devices.firstOrNull { it.serial == st.activeSingleSerial } }
+
     fun dispose() {
         toolWindows.closeAll()
         screenMirror.dispose()
         wireless.dispose()
+        iosSyslog.dispose()
+        iosMirror.dispose()
+        iosTools.dispose()
+        ios.dispose()
     }
 
     override fun onCleared() {
@@ -446,3 +564,10 @@ class AppCoordinator : ViewModel() {
         dispose()
     }
 }
+
+/**
+ * 右侧工作台应展示的 iOS 设备。规则：选中且在线的 iOS 设备；若没有选中的 Android 设备，
+ * 则自动展示在线的 iOS 设备（即只连接了 iOS 时，默认页直接显示 iOS 工作台）。
+ */
+fun resolveIosWorkspace(ios: IosUiState, activeAndroid: AdbDevice?): IosDevice? =
+    ios.activeDevice?.takeIf { it.isOnline && (ios.showWorkspace || activeAndroid == null) }

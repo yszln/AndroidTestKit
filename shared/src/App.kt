@@ -26,6 +26,8 @@ import com.yszln.android.androidkit.environment.model.EnvironmentSection
 import com.yszln.android.androidkit.environment.model.SdkPackageCategory
 import com.yszln.android.androidkit.environment.ui.EnvironmentDialog
 import com.yszln.android.androidkit.environment.ui.SetupWizardDialog
+import com.yszln.android.androidkit.ios.ui.IosSetupDialog
+import com.yszln.android.androidkit.ios.ui.IosWorkspace
 import com.yszln.android.androidkit.update.ui.UpdateDialog
 import com.yszln.android.androidkit.wireless.ui.ConnectDeviceDialog
 import org.jetbrains.compose.reload.DevelopmentEntryPoint
@@ -59,6 +61,8 @@ fun App(coordinator: AppCoordinator = viewModel { AppCoordinator() }) {
 
     val activeDevice = deviceState.devices.firstOrNull { it.serial == deviceState.activeSingleSerial }
     val focusedOnlineDevices = listOfNotNull(activeDevice?.takeIf { it.isOnline })
+    val iosState by coordinator.ios.state.collectAsStateWithLifecycle()
+    val iosActive = resolveIosWorkspace(iosState, activeDevice)
     val openWindowKeys = remember(openWindowSessions) {
         openWindowSessions.mapTo(mutableSetOf()) { it.key }
     }
@@ -76,7 +80,7 @@ fun App(coordinator: AppCoordinator = viewModel { AppCoordinator() }) {
                         devices = deviceState.devices,
                         avdList = emulatorState.avdList,
                         selectedSerials = deviceState.selectedSerials,
-                        activeSingleSerial = deviceState.activeSingleSerial,
+                        activeSingleSerial = if (iosActive != null) null else deviceState.activeSingleSerial,
                         openWindowKeys = openWindowKeys,
                         installedVersions = installerState.installedVersionsBySerial,
                         isRefreshing = deviceState.isRefreshing,
@@ -84,8 +88,8 @@ fun App(coordinator: AppCoordinator = viewModel { AppCoordinator() }) {
                         autoRefresh = appConfig.autoRefreshDevices,
                         onOpenConnectDialog = coordinator.wireless::openConnectDialog,
                         onOpenCreateAvdDialog = { coordinator.emulator.openCreateDialog { coordinator.environment.refreshToolsStatus() } },
-                        onRefresh = { coordinator.devices.refreshDevices(manual = true) },
-                        onFocusDevice = { serial -> coordinator.devices.focusDevice(serial) },
+                        onRefresh = { coordinator.refreshAllDevices(manual = true) },
+                        onFocusDevice = coordinator::focusAndroidDevice,
                         onToggleSelectCheckbox = coordinator.devices::toggleCheckboxSelection,
                         onSelectAll = coordinator.devices::selectAllOnline,
                         onAutoRefreshChange = coordinator.devices::setAutoRefresh,
@@ -105,6 +109,11 @@ fun App(coordinator: AppCoordinator = viewModel { AppCoordinator() }) {
                         onOpenAvdFolder = coordinator.emulator::openFolderInExplorer,
                         onOpenAvdInstaller = coordinator::openAvdInstaller,
                         onOpenAvdToolWindow = coordinator::openAvdToolWindow,
+                        iosDevices = iosState.devices,
+                        activeIosUdid = iosActive?.udid,
+                        onFocusIosDevice = coordinator::focusIosDevice,
+                        onIosOpenTool = coordinator::openIosToolWindow,
+                        onIosAction = coordinator::runIosDeviceAction,
                         modifier = Modifier.width(340.dp)
                     )
 
@@ -114,6 +123,7 @@ fun App(coordinator: AppCoordinator = viewModel { AppCoordinator() }) {
                         darkTheme = darkTheme,
                         onToggleTheme = coordinator::toggleDarkTheme,
                         onOpenEnvironment = { coordinator.environment.open(EnvironmentSection.OVERVIEW) },
+                        onOpenIosEnvironment = coordinator.ios::openEnvDialog,
                         onOpenUpdates = {
                             showUpdates = true
                             coordinator.updates.check()
@@ -124,19 +134,34 @@ fun App(coordinator: AppCoordinator = viewModel { AppCoordinator() }) {
                     VerticalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
 
                     Box(Modifier.weight(1f).fillMaxHeight()) {
-                        DeviceManagementOverview(
-                            device = activeDevice,
-                            mirrorState = mirrorState,
-                            mirrorFrame = mirrorFrame,
-                            mirror = coordinator.screenMirror,
-                            recordState = recordState,
-                            onToggleRecord = { activeDevice?.let(coordinator.screenRecord::toggle) },
-                            onDeviceKey = coordinator::sendDeviceKey,
-                            onOpenInstaller = coordinator::openInstallerWindow,
-                            onOpenTool = coordinator::openActiveDeviceToolWindow,
-                            onScreenshot = { coordinator.toolbox.captureScreenshotForDevices(focusedOnlineDevices) },
-                            onRefresh = { coordinator.devices.refreshDevices(manual = true) }
-                        )
+                        if (iosActive != null) {
+                            IosWorkspace(
+                                device = iosActive,
+                                ios = coordinator.ios,
+                                mirror = coordinator.iosMirror,
+                                syslog = coordinator.iosSyslog,
+                                files = coordinator.iosFiles,
+                                tools = coordinator.iosTools,
+                                onPickIpa = coordinator::pickAndInstallIpa,
+                                onStartLog = coordinator::startIosLog
+                            )
+                        } else {
+                            DeviceManagementOverview(
+                                device = activeDevice,
+                                mirrorState = mirrorState,
+                                mirrorFrame = mirrorFrame,
+                                mirror = coordinator.screenMirror,
+                                recordState = recordState,
+                                onToggleRecord = { activeDevice?.let(coordinator.screenRecord::toggle) },
+                                onDeviceKey = coordinator::sendDeviceKey,
+                                onOpenInstaller = coordinator::openInstallerWindow,
+                                onOpenTool = coordinator::openActiveDeviceToolWindow,
+                                onScreenshot = { coordinator.toolbox.captureScreenshotForDevices(focusedOnlineDevices) },
+                                onRefresh = { coordinator.devices.refreshDevices(manual = true) },
+                                onOpenConnectDialog = coordinator.wireless::openConnectDialog,
+                                onOpenCreateAvdDialog = { coordinator.emulator.openCreateDialog { coordinator.environment.refreshToolsStatus() } }
+                            )
+                        }
                     }
                 }
 
@@ -145,6 +170,15 @@ fun App(coordinator: AppCoordinator = viewModel { AppCoordinator() }) {
                     logs = logs,
                     onClear = coordinator.logBus::clear,
                     modifier = Modifier.height(170.dp)
+                )
+            }
+
+            if (iosState.showEnvDialog) {
+                IosSetupDialog(
+                    state = iosState,
+                    onRecheck = coordinator.ios::checkEnvironment,
+                    onInstallTools = coordinator.ios::installTools,
+                    onDismiss = coordinator.ios::closeEnvDialog
                 )
             }
 

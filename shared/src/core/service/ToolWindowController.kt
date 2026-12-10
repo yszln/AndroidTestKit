@@ -1,6 +1,7 @@
 package com.yszln.android.androidkit.core.service
 
 import com.yszln.android.androidkit.console.service.LogBus
+import com.yszln.android.androidkit.core.model.DevicePlatform
 import com.yszln.android.androidkit.core.model.DeviceToolType
 import com.yszln.android.androidkit.core.model.DeviceToolWindowKey
 import com.yszln.android.androidkit.device.model.AdbDevice
@@ -11,6 +12,11 @@ import com.yszln.android.androidkit.environment.service.SdkToolLocator
 import com.yszln.android.androidkit.filemanager.service.DeviceFileService
 import com.yszln.android.androidkit.filemanager.service.FileExplorerController
 import com.yszln.android.androidkit.installer.service.ApkBatchInstaller
+import com.yszln.android.androidkit.ios.model.IosDevice
+import com.yszln.android.androidkit.ios.model.IosFileDomain
+import com.yszln.android.androidkit.ios.service.IosDeviceService
+import com.yszln.android.androidkit.ios.service.IosFileController
+import com.yszln.android.androidkit.ios.service.IosSyslogController
 import com.yszln.android.androidkit.logcat.service.LogcatController
 import com.yszln.android.androidkit.logcat.service.LogcatService
 import com.yszln.android.androidkit.mirror.service.DeviceMirrorController
@@ -28,9 +34,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicInteger
 
+/**
+ * 独立子窗口会话。窗口按 `(设备标识, 功能)` 唯一：Android 用 serial，iOS 用 UDID。
+ * 各平台的设备类型不同，因此 [initialDevice] 由具体会话类型持有。
+ */
 sealed interface ToolWindowSession {
     val key: DeviceToolWindowKey
-    val initialDevice: AdbDevice
     val notifications: NotificationCenter
     val focusRequestToken: Long
     val openSequence: Int
@@ -41,7 +50,7 @@ sealed interface ToolWindowSession {
 
 data class MirrorWindowSession(
     override val key: DeviceToolWindowKey,
-    override val initialDevice: AdbDevice,
+    val initialDevice: AdbDevice,
     override val notifications: NotificationCenter,
     val service: DeviceMirrorService,
     val controller: DeviceMirrorController,
@@ -52,7 +61,7 @@ data class MirrorWindowSession(
 
 data class LogcatWindowSession(
     override val key: DeviceToolWindowKey,
-    override val initialDevice: AdbDevice,
+    val initialDevice: AdbDevice,
     override val notifications: NotificationCenter,
     val service: LogcatService,
     val controller: LogcatController,
@@ -63,7 +72,7 @@ data class LogcatWindowSession(
 
 data class FileExplorerWindowSession(
     override val key: DeviceToolWindowKey,
-    override val initialDevice: AdbDevice,
+    val initialDevice: AdbDevice,
     override val notifications: NotificationCenter,
     val controller: FileExplorerController,
     internal val sessionScope: CoroutineScope,
@@ -73,7 +82,7 @@ data class FileExplorerWindowSession(
 
 data class AdbWindowSession internal constructor(
     override val key: DeviceToolWindowKey,
-    override val initialDevice: AdbDevice,
+    val initialDevice: AdbDevice,
     override val notifications: NotificationCenter,
     internal val toolbox: ToolboxController,
     internal val commands: DeviceCommandController,
@@ -84,8 +93,31 @@ data class AdbWindowSession internal constructor(
 
 data class AppDebugWindowSession(
     override val key: DeviceToolWindowKey,
-    override val initialDevice: AdbDevice,
+    val initialDevice: AdbDevice,
     override val notifications: NotificationCenter,
+    override val focusRequestToken: Long = 0L,
+    override val openSequence: Int = 0
+) : ToolWindowSession
+
+/** iOS 系统日志窗口（`syslog live`）。 */
+data class IosLogWindowSession(
+    override val key: DeviceToolWindowKey,
+    val initialDevice: IosDevice,
+    override val notifications: NotificationCenter,
+    val syslog: IosSyslogController,
+    internal val sessionScope: CoroutineScope,
+    override val focusRequestToken: Long = 0L,
+    override val openSequence: Int = 0
+) : ToolWindowSession
+
+/** iOS 文件管理窗口（相册、崩溃日志、应用沙盒）。 */
+data class IosFilesWindowSession(
+    override val key: DeviceToolWindowKey,
+    val initialDevice: IosDevice,
+    override val notifications: NotificationCenter,
+    val service: IosDeviceService,
+    val files: IosFileController,
+    internal val sessionScope: CoroutineScope,
     override val focusRequestToken: Long = 0L,
     override val openSequence: Int = 0
 ) : ToolWindowSession
@@ -108,7 +140,10 @@ class ToolWindowController(
     private val sessionDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val autoStartOnOpen: Boolean = true,
     private val onAfterPackageMutation: () -> Unit = {},
-    private val onRequestDeviceRefresh: () -> Unit = {}
+    private val onRequestDeviceRefresh: () -> Unit = {},
+    /** iOS 窗口依赖的服务；为 null 时 iOS 窗口不可用。 */
+    private val iosService: IosDeviceService? = null,
+    private val liveIosDeviceProvider: (String) -> IosDevice? = { null }
 ) {
     private val deviceCommandService = DeviceCommandService(
         AdbDeviceService(toolLocator, processExecutor, logBus)::requireAdb,
@@ -120,45 +155,14 @@ class ToolWindowController(
     val sessions: StateFlow<List<ToolWindowSession>> = _sessions.asStateFlow()
 
     /**
-     * Opens a standalone window for `(device.serial, toolType)` if not already open.
-     * If already open for the same device and tool type, does NOT open a duplicate window;
-     * instead increments `focusRequestToken` so the UI brings the existing window to front.
+     * 打开 Android 设备的独立窗口。同一 `(serial, toolType)` 已存在时不重复创建，
+     * 而是递增 `focusRequestToken`，由界面把已有窗口恢复并置顶。
      *
-     * @return true if a new window was created, false if an existing window was focused or blocked.
+     * @return true 表示新建了窗口，false 表示聚焦了已有窗口或被拦截。
      */
     fun openOrFocus(device: AdbDevice, toolType: DeviceToolType): Boolean {
         val targetKey = DeviceToolWindowKey(device.serial, toolType)
-        val existing = _sessions.value.firstOrNull { it.key == targetKey }
-        if (existing != null) {
-            _sessions.update { list ->
-                list.map { session ->
-                    if (session.key != targetKey) session
-                    else when (session) {
-                        is MirrorWindowSession -> session.copy(
-                            initialDevice = if (device.isOnline) device else session.initialDevice,
-                            focusRequestToken = session.focusRequestToken + 1L
-                        )
-                        is LogcatWindowSession -> session.copy(
-                            initialDevice = if (device.isOnline) device else session.initialDevice,
-                            focusRequestToken = session.focusRequestToken + 1L
-                        )
-                        is FileExplorerWindowSession -> session.copy(
-                            initialDevice = if (device.isOnline) device else session.initialDevice,
-                            focusRequestToken = session.focusRequestToken + 1L
-                        )
-                        is AdbWindowSession -> session.copy(
-                            initialDevice = if (device.isOnline) device else session.initialDevice,
-                            focusRequestToken = session.focusRequestToken + 1L
-                        )
-                        is AppDebugWindowSession -> session.copy(
-                            initialDevice = if (device.isOnline) device else session.initialDevice,
-                            focusRequestToken = session.focusRequestToken + 1L
-                        )
-                    }
-                }
-            }
-            return false
-        }
+        if (refocusExisting(targetKey, android = device)) return false
 
         if (!device.isOnline) {
             mainNotifications.show("设备 ${device.displayName} 当前未就绪 (${device.state.label})", isError = true)
@@ -282,6 +286,115 @@ class ToolWindowController(
         return true
     }
 
+    /**
+     * 打开 iOS 设备的独立窗口。仅支持平台声明支持 iOS 的功能；其余功能直接提示不可用。
+     */
+    fun openOrFocusIos(device: IosDevice, toolType: DeviceToolType): Boolean {
+        if (!toolType.supports(DevicePlatform.IOS)) {
+            mainNotifications.show("「${toolType.titleFor(DevicePlatform.IOS)}」不支持 iOS 设备", isError = true)
+            return false
+        }
+        val targetKey = DeviceToolWindowKey(device.udid, toolType)
+        if (refocusExisting(targetKey, ios = device)) return false
+
+        if (!device.isOnline) {
+            mainNotifications.show("设备 ${device.displayName} 当前未就绪：${device.state.label}", isError = true)
+            return false
+        }
+        val service = iosService ?: run {
+            mainNotifications.show("iOS 工具尚未初始化", isError = true)
+            return false
+        }
+
+        val udid = device.udid
+        val windowNotifications = NotificationCenter()
+        val sessionScope = CoroutineScope(SupervisorJob() + sessionDispatcher)
+        val seq = sequenceCounter.getAndIncrement()
+
+        val newSession: ToolWindowSession = when (toolType) {
+            DeviceToolType.LOGCAT -> {
+                val syslog = IosSyslogController(sessionScope, service, windowNotifications)
+                if (autoStartOnOpen) syslog.start(udid)
+                IosLogWindowSession(
+                    key = targetKey,
+                    initialDevice = device,
+                    notifications = windowNotifications,
+                    syslog = syslog,
+                    sessionScope = sessionScope,
+                    openSequence = seq
+                )
+            }
+
+            DeviceToolType.FILES -> {
+                val files = IosFileController(sessionScope, service, windowNotifications) {
+                    liveIosDeviceProvider(udid)?.takeIf { it.isOnline }?.udid
+                }
+                if (autoStartOnOpen) files.setDomain(IosFileDomain.MEDIA)
+                IosFilesWindowSession(
+                    key = targetKey,
+                    initialDevice = device,
+                    notifications = windowNotifications,
+                    service = service,
+                    files = files,
+                    sessionScope = sessionScope,
+                    openSequence = seq
+                )
+            }
+
+            else -> {
+                sessionScope.cancel()
+                return false
+            }
+        }
+
+        _sessions.update { it + newSession }
+        return true
+    }
+
+    /** 已存在同 key 窗口时递增聚焦令牌并刷新设备快照。返回 true 表示已处理。 */
+    private fun refocusExisting(key: DeviceToolWindowKey, android: AdbDevice? = null, ios: IosDevice? = null): Boolean {
+        if (_sessions.value.none { it.key == key }) return false
+        _sessions.update { list ->
+            list.map { session -> if (session.key == key) session.refocused(android, ios) else session }
+        }
+        return true
+    }
+
+    private fun ToolWindowSession.refocused(android: AdbDevice?, ios: IosDevice?): ToolWindowSession {
+        val onlineAndroid = android?.takeIf { it.isOnline }
+        val onlineIos = ios?.takeIf { it.isOnline }
+        return when (this) {
+            is MirrorWindowSession -> copy(
+                initialDevice = onlineAndroid ?: initialDevice,
+                focusRequestToken = focusRequestToken + 1L
+            )
+            is LogcatWindowSession -> copy(
+                initialDevice = onlineAndroid ?: initialDevice,
+                focusRequestToken = focusRequestToken + 1L
+            )
+            is FileExplorerWindowSession -> copy(
+                initialDevice = onlineAndroid ?: initialDevice,
+                focusRequestToken = focusRequestToken + 1L
+            )
+            is AdbWindowSession -> copy(
+                initialDevice = onlineAndroid ?: initialDevice,
+                focusRequestToken = focusRequestToken + 1L
+            )
+            is AppDebugWindowSession -> copy(
+                initialDevice = onlineAndroid ?: initialDevice,
+                focusRequestToken = focusRequestToken + 1L
+            )
+            is IosLogWindowSession -> copy(
+                initialDevice = onlineIos ?: initialDevice,
+                focusRequestToken = focusRequestToken + 1L
+            )
+            is IosFilesWindowSession -> copy(
+                initialDevice = onlineIos ?: initialDevice,
+                focusRequestToken = focusRequestToken + 1L
+            )
+        }
+    }
+
     fun isOpen(deviceSerial: String, toolType: DeviceToolType): Boolean {
         val targetKey = DeviceToolWindowKey(deviceSerial, toolType)
         return _sessions.value.any { it.key == targetKey }
@@ -333,6 +446,11 @@ class ToolWindowController(
             }
             is AdbWindowSession -> session.sessionScope.cancel()
             is AppDebugWindowSession -> Unit
+            is IosLogWindowSession -> {
+                session.syslog.dispose()
+                session.sessionScope.cancel()
+            }
+            is IosFilesWindowSession -> session.sessionScope.cancel()
         }
     }
 }

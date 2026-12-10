@@ -1,13 +1,25 @@
 package com.yszln.android.androidkit.core.model
 
 import com.yszln.android.androidkit.device.model.AdbDevice
+import com.yszln.android.androidkit.ios.model.IosDevice
 
-enum class DeviceToolType(val title: String) {
-    MIRROR("真机控制"),
-    LOGCAT("Logcat 日志"),
-    FILES("文件管理"),
-    ADB("ADB 调试"),
-    APP_DEBUG("应用调试")
+/** 设备所属平台，决定可用的设备功能与窗口内容。 */
+enum class DevicePlatform { ANDROID, IOS }
+
+enum class DeviceToolType(
+    val title: String,
+    val platforms: Set<DevicePlatform>,
+    private val iosTitle: String = title
+) {
+    MIRROR("真机控制", setOf(DevicePlatform.ANDROID)),
+    LOGCAT("Logcat 日志", setOf(DevicePlatform.ANDROID, DevicePlatform.IOS), "系统日志"),
+    FILES("文件管理", setOf(DevicePlatform.ANDROID, DevicePlatform.IOS)),
+    ADB("ADB 调试", setOf(DevicePlatform.ANDROID)),
+    APP_DEBUG("应用调试", setOf(DevicePlatform.ANDROID));
+
+    fun supports(platform: DevicePlatform): Boolean = platform in platforms
+
+    fun titleFor(platform: DevicePlatform): String = if (platform == DevicePlatform.IOS) iosTitle else title
 }
 
 data class DeviceToolWindowKey(
@@ -34,5 +46,13 @@ object DeviceToolWindowTitleFormatter {
     fun formatWindowTitle(device: AdbDevice?, fallbackDevice: AdbDevice, toolType: DeviceToolType): String {
         val deviceTag = formatDeviceTag(device, fallbackDevice)
         return "【$deviceTag】${toolType.title}"
+    }
+
+    fun formatIosWindowTitle(device: IosDevice?, fallbackDevice: IosDevice, toolType: DeviceToolType): String {
+        val current = device ?: fallbackDevice
+        val name = current.displayName.ifBlank { fallbackDevice.displayName }
+        val base = if (name == current.udid) current.udid else "$name (${current.udid})"
+        val tag = if (device?.isOnline == true) base else "$base · 离线"
+        return "【$tag】${toolType.titleFor(DevicePlatform.IOS)}"
     }
 }

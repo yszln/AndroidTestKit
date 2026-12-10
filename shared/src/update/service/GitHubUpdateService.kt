@@ -39,7 +39,7 @@ internal class GitHubUpdateService(
         }
         if (response == null) {
             if (lastError is UpdateRequestException) throw lastError as UpdateRequestException
-            if (lastError != null) throw UpdateRequestException("无法连接 GitHub，请检查网络或在「环境SDK」中切换 GitHub 加速。")
+            if (lastError != null) throw UpdateRequestException("无法连接 GitHub，请检查网络或在「安卓环境」中切换 GitHub 加速。")
             throw UpdateRequestException("仓库不可访问，或尚未发布正式版本。")
         }
         val release = Gson().fromJson(response, Release::class.java) ?: error("Empty release response")
